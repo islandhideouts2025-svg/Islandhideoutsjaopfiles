@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Operations Dashboard | IslandHideoutsJA</title>
+    <link rel="stylesheet" href="styles.css"> 
+</head>
+<body>
+
+    <div class="header">
+        <h1>IslandHideoutsJA Ops</h1>
+        <button id="logout-btn" class="logout-btn">Log Out</button>
+    </div>
+
+    <div class="main-container">
+        <div class="dashboard-header">
+            <h2>Live Maintenance Issues</h2>
+            <button id="report-issue-btn" class="add-issue-btn">Report New Issue</button>
+        </div>
+
+        <div class="table-container">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Status</th>
+                        <th>Urgency</th>
+                        <th>Date & Time Reported</th>
+                        <th>Property</th>
+                        <th>Description</th>
+                    </tr>
+                </thead>
+                <tbody id="maintenance-table-body">
+                    <tr>
+                        <td colspan="5" style="text-align: center; padding: 40px; color: #9ca3af;">Loading issues...</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- Report Issue Modal -->
+    <div id="issue-modal" class="modal">
+        <div class="modal-content">
+            <button class="close-btn" id="close-modal">&times;</button>
+            <div class="modal-header">Report New Maintenance Issue</div>
+            <form id="report-issue-form">
+                <div class="form-group">
+                    <label for="property">Property</label>
+                    <select id="property" required>
+                        <option value="">Select a property...</option>
+                        <option value="Villa Indigo">Villa Indigo</option>
+                        <option value="Seaview Cottage">Seaview Cottage</option>
+                        <option value="Villa Seascape">Villa Seascape</option>
+                        <option value="Villa Palm">Villa Palm</option>
+                        <option value="Villa Breeze">Villa Breeze</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="location">Location in Property</label>
+                    <input type="text" id="location" placeholder="e.g., Master Bathroom, Pool Area" required>
+                </div>
+                <div class="form-group">
+                    <label for="urgency">Urgency Level</label>
+                    <select id="urgency" required>
+                        <option value="">Select urgency...</option>
+                        <option value="Urgent">Urgent - Guest Impact (No water, no electricity, major leak)</option>
+                        <option value="High">High - Asset Risk (Slow leak, malfunctioning appliance)</option>
+                        <option value="Standard">Standard - Wear & Tear (Dripping faucet, chipped paint)</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="description">Issue Description</label>
+                    <textarea id="description" placeholder="Describe the maintenance issue in detail..." required></textarea>
+                </div>
+                <button type="submit" class="submit-btn">Submit Issue</button>
+            </form>
+        </div>
+    </div>
+
+    <!-- Firebase SDK -->
+    <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-auth-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-firestore-compat.js"></script>
+
+    <script>
+        // --- REPLACE THIS WITH YOUR FIREBASE CONFIGURATION OBJECT ---
+        const firebaseConfig = {
+            apiKey: "YOUR_API_KEY",
+            authDomain: "YOUR_AUTH_DOMAIN",
+            projectId: "YOUR_PROJECT_ID",
+            storageBucket: "YOUR_STORAGE_BUCKET",
+            messagingSenderId: "YOUR_MESSAGING_SENDER_ID",
+            appId: "YOUR_APP_ID"
+        };
+
+        // Initialize Firebase
+        firebase.initializeApp(firebaseConfig);
+        const auth = firebase.auth();
+        const db = firebase.firestore();
+
+        // --- Auth & Page Protection ---
+        auth.onAuthStateChanged(user => {
+            if (!user) {
+                window.location.href = 'index.html';
+            }
+        });
+
+        // --- Logout Logic ---
+        const logoutBtn = document.getElementById('logout-btn');
+        if(logoutBtn) {
+            logoutBtn.addEventListener('click', () => {
+                auth.signOut().then(() => {
+                    console.log('User signed out');
+                    window.location.href = 'index.html';
+                });
+            });
+        }
+
+        // --- Modal Logic ---
+        const modal = document.getElementById('issue-modal');
+        const reportBtn = document.getElementById('report-issue-btn');
+        const closeBtn = document.getElementById('close-modal');
+
+        reportBtn.addEventListener('click', () => {
+            modal.style.display = 'block';
+        });
+
+        closeBtn.addEventListener('click', () => {
+            modal.style.display = 'none';
+        });
+
+        window.addEventListener('click', (event) => {
+            if (event.target == modal) {
+                modal.style.display = 'none';
+            }
+        });
+
+        // --- Report Issue Form Logic ---
+        const reportForm = document.getElementById('report-issue-form');
+        reportForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            
+            const property = document.getElementById('property').value;
+            const location = document.getElementById('location').value;
+            const urgency = document.getElementById('urgency').value;
+            const description = document.getElementById('description').value;
+
+            // Add the issue to Firestore
+            // This will automatically trigger the Cloud Function to send WhatsApp notifications
+            db.collection('maintenance_issues').add({
+                property: property,
+                location: location,
+                urgency: urgency,
+                description: description,
+                status: 'Open',
+                reportedAt: new Date(),
+                reportedBy: auth.currentUser.email
+            }).then(() => {
+                console.log('Issue reported successfully');
+                // Clear the form
+                reportForm.reset();
+                // Close the modal
+                modal.style.display = 'none';
+            }).catch((error) => {
+                console.error('Error reporting issue:', error);
+                alert('Error reporting issue. Please try again.');
+            });
+        });
+
+        // --- Fetch and Display Maintenance Issues ---
+        const tableBody = document.getElementById('maintenance-table-body');
+
+        db.collection('maintenance_issues').orderBy('reportedAt', 'desc').onSnapshot(snapshot => {
+            tableBody.innerHTML = '';
+            if (snapshot.empty) {
+                tableBody.innerHTML = `<tr><td colspan="5" style="text-align: center; padding: 40px; color: #9ca3af;">No maintenance issues reported yet.</td></tr>`;
+                return;
+            }
+
+            snapshot.forEach(doc => {
+                const issue = doc.data();
+                const reportedAt = issue.reportedAt.toDate();
+                const formattedDate = reportedAt.toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' });
+                const formattedTime = reportedAt.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true });
+
+                const row = `
+                    <tr>
+                        <td><span class="status-badge status-${issue.status.toLowerCase()}">${issue.status}</span></td>
+                        <td><span class="urgency-badge urgency-${issue.urgency.toLowerCase()}">${issue.urgency}</span></td>
+                        <td>${formattedDate} at ${formattedTime}</td>
+                        <td>${issue.property}</td>
+                        <td>${issue.description}</td>
+                    </tr>
+                `;
+                tableBody.innerHTML += row;
+            });
+        }, error => {
+            console.error("Error fetching maintenance issues: ", error);
+            tableBody.innerHTML = `<tr><td colspan="5" style="text-align: center; padding: 40px; color: #b91c1c;">Error loading issues. Check console.</td></tr>`;
+        });
+
+    </script>
+
+</body>
+</html>
